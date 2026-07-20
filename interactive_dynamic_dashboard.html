@@ -1,0 +1,1427 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full bg-slate-50">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Enterprise Live Dashboard</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts (Inter) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Chart.js CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- PapaParse for CSV parsing -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.3.2/papaparse.min.js"></script>
+    <!-- Lucide Icons CDN -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    
+    <!-- Custom Style Config -->
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        primary: {
+                            50: '#f5f3ff',
+                            100: '#ede9fe',
+                            200: '#ddd6fe',
+                            500: '#8b5cf6',
+                            600: '#7c3aed',
+                            700: '#6d28d9',
+                        },
+                        success: {
+                            50: '#f0fdf4',
+                            500: '#22c55e',
+                            600: '#16a34a',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    
+    <style>
+        .transition-all-300 {
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        /* Custom scrollbar for data tables & sidebars */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+        /* Shimmer Loading Animation */
+        @keyframes shimmer {
+            0% { background-position: -200% 0; }
+            100% { background-position: 200% 0; }
+        }
+        .shimmer-loader {
+            background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 50%, #f1f5f9 75%);
+            background-size: 200% 100%;
+            animation: shimmer 1.5s infinite linear;
+        }
+    </style>
+</head>
+<body class="h-full font-sans text-slate-800 antialiased bg-slate-50/50">
+
+<div class="min-h-full flex flex-col">
+    <!-- Top Navigation Header -->
+    <header class="bg-white/80 backdrop-blur-md border-b border-slate-200/80 sticky top-0 z-40 transition-all-300">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex justify-between h-16 items-center">
+                <!-- Brand and Live Indicator -->
+                <div class="flex items-center space-x-3">
+                    <div class="p-2 bg-primary-100 text-primary-600 rounded-xl">
+                        <i data-lucide="bar-chart-3" class="w-6 h-6"></i>
+                    </div>
+                    <div>
+                        <h1 class="text-lg font-bold text-slate-900 tracking-tight">Enterprise Analytics</h1>
+                        <div class="flex items-center space-x-2">
+                            <span class="relative flex h-2 w-2">
+                                <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-success-500 opacity-75"></span>
+                                <span class="relative inline-flex rounded-full h-2 w-2 bg-success-600"></span>
+                            </span>
+                            <span class="text-xs font-medium text-slate-500 font-mono" id="syncStatus">Connecting to source...</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Action Controls -->
+                <div class="flex items-center space-x-3">
+                    <!-- Config Trigger Button -->
+                    <button onclick="toggleSetupPanel()" class="inline-flex items-center px-4 py-2 border border-slate-200 shadow-sm text-sm font-medium rounded-xl text-slate-700 bg-white hover:bg-slate-50 transition-all-300 gap-2">
+                        <i data-lucide="database" class="w-4 h-4 text-primary-500"></i>
+                        <span class="hidden md:inline">Data Source</span>
+                    </button>
+                    <!-- Refresh Button -->
+                    <button id="refreshBtn" onclick="fetchLiveData()" class="inline-flex items-center px-4 py-2 border border-slate-200 shadow-sm text-sm font-medium rounded-xl text-slate-700 bg-white hover:bg-slate-50 hover:border-slate-300 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500 transition-all-300 gap-2">
+                        <i data-lucide="refresh-cw" class="w-4 h-4 text-slate-500" id="refreshIcon"></i>
+                        <span>Sync Now</span>
+                    </button>
+                    <!-- Export Report (Print) -->
+                    <button onclick="window.print()" class="inline-flex items-center px-4 py-2 border border-transparent shadow-sm text-sm font-medium rounded-xl text-white bg-primary-600 hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500 transition-all-300 gap-2">
+                        <i data-lucide="file-text" class="w-4 h-4"></i>
+                        <span class="hidden sm:inline">Export PDF</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Dynamic Toast Notification Container -->
+    <div id="toast" class="fixed bottom-5 right-5 z-50 transform translate-y-10 opacity-0 pointer-events-none transition-all duration-300 ease-out">
+        <div class="bg-slate-900 text-white px-4 py-3 rounded-xl shadow-lg flex items-center space-x-3 border border-slate-800">
+            <span id="toastIconContainer" class="text-emerald-400">
+                <i data-lucide="check-circle" class="w-5 h-5"></i>
+            </span>
+            <span id="toastMessage" class="text-sm font-medium">Data updated successfully!</span>
+        </div>
+    </div>
+
+    <!-- Main Content Area -->
+    <main class="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+        
+        <!-- Connection and Source Manager (Interactive Settings) -->
+        <div id="setupPanel" class="bg-white rounded-2xl border border-primary-200/80 shadow-md overflow-hidden transition-all-300">
+            <div class="p-6 bg-primary-50/50 border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div class="flex items-start space-x-3">
+                    <div class="p-2 bg-primary-100 text-primary-600 rounded-xl mt-0.5">
+                        <i data-lucide="link" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <h3 class="font-bold text-slate-900 text-base">Real-Time Data Source Connection Manager</h3>
+                        <p class="text-xs text-slate-500">Solve Google Sheets publishing lag by switching to a zero-delay direct shared connection link.</p>
+                    </div>
+                </div>
+                <button onclick="toggleSetupPanel()" class="text-slate-400 hover:text-slate-600 transition-colors">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            
+            <div class="p-6 space-y-6">
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <!-- URL Configuration Form -->
+                    <div class="space-y-4">
+                        <div class="space-y-1.5">
+                            <label class="block text-xs font-semibold text-slate-600 uppercase tracking-wider">Active Connection URL</label>
+                            <div class="flex gap-2">
+                                <input type="text" id="sheetUrlInput" class="flex-grow bg-slate-50 border border-slate-200 rounded-xl px-4 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all-300 font-mono text-xs" placeholder="Paste your Google Sheet link here...">
+                                <button onclick="saveAndApplySheetUrl()" class="px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-xl text-sm font-semibold transition-all-300 shadow-sm flex items-center gap-1.5 whitespace-nowrap">
+                                    <i data-lucide="check" class="w-4 h-4"></i> Apply Link
+                                </button>
+                            </div>
+                            <p class="text-xs text-slate-400">Accepts either direct <b>Publish to Web CSV</b> links or standard <b>Share links</b> (which resolve immediately with zero cache lag).</p>
+                        </div>
+
+                        <div class="border-t border-slate-100 pt-4">
+                            <label class="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-2">Alternative: Drag & Drop local CSV</label>
+                            <div id="dropZone" class="border-2 border-dashed border-slate-200 hover:border-primary-400 rounded-2xl p-6 text-center cursor-pointer transition-all-300 bg-slate-50/50">
+                                <input type="file" id="fileInput" class="hidden" accept=".csv" onchange="handleFileSelect(event)">
+                                <i data-lucide="upload-cloud" class="w-8 h-8 text-slate-400 mx-auto mb-2"></i>
+                                <p class="text-sm font-medium text-slate-700">Drag your updated CSV file here, or <span class="text-primary-600 underline">browse</span></p>
+                                <p class="text-xs text-slate-400 mt-1">Updates immediately. Perfect for raw CSV or offline file formats.</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Setup Guide -->
+                    <div class="bg-slate-50 rounded-2xl p-5 border border-slate-100 space-y-4">
+                        <h4 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+                            <i data-lucide="help-circle" class="w-4.5 h-4.5 text-primary-500"></i> How to Get Real-Time Updates (0-Sec Lag)
+                        </h4>
+                        
+                        <div class="space-y-3.5 text-xs text-slate-600">
+                            <div class="flex gap-2.5">
+                                <span class="flex-shrink-0 w-5 h-5 rounded-full bg-primary-100 text-primary-700 font-bold flex items-center justify-center text-xs">1</span>
+                                <p>In Google Sheets, click the blue <b>Share</b> button in the top right.</p>
+                            </div>
+                            <div class="flex gap-2.5">
+                                <span class="flex-shrink-0 w-5 h-5 rounded-full bg-primary-100 text-primary-700 font-bold flex items-center justify-center text-xs">2</span>
+                                <p>Under <i>General Access</i>, change it from <i>Restricted</i> to <b>"Anyone with the link can view"</b>.</p>
+                            </div>
+                            <div class="flex gap-2.5">
+                                <span class="flex-shrink-0 w-5 h-5 rounded-full bg-primary-100 text-primary-700 font-bold flex items-center justify-center text-xs">3</span>
+                                <p>Click <b>Copy Link</b> and paste it into the field on the left. The dashboard will automatically rewrite the URL into a direct-download live CSV bypass, ensuring your edits appear **instantly**!</p>
+                            </div>
+                        </div>
+
+                        <div class="p-3 bg-amber-50 rounded-xl border border-amber-100 text-xs text-amber-800 flex gap-2.5">
+                            <i data-lucide="alert-circle" class="w-5 h-5 flex-shrink-0 text-amber-600"></i>
+                            <span><b>Note on Google's Cache:</b> "Publish to Web" CSV endpoints have a built-in 5-minute CDN delay. Using the <b>Share Link</b> trick above lets this app bypass that lag entirely!</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Big Loader Overlay -->
+        <div id="loadingOverlay" class="space-y-6">
+            <!-- Skeleton KPI Cards -->
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-6">
+                <div class="shimmer-loader h-28 rounded-2xl border border-slate-100"></div>
+                <div class="shimmer-loader h-28 rounded-2xl border border-slate-100"></div>
+                <div class="shimmer-loader h-28 rounded-2xl border border-slate-100"></div>
+                <div class="shimmer-loader h-28 rounded-2xl border border-slate-100"></div>
+            </div>
+            <!-- Skeleton Chart Grid -->
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <div class="lg:col-span-2 shimmer-loader h-96 rounded-2xl border border-slate-100"></div>
+                <div class="shimmer-loader h-96 rounded-2xl border border-slate-100"></div>
+            </div>
+        </div>
+
+        <!-- Dashboard Content (hidden until loaded) -->
+        <div id="dashboardContent" class="hidden space-y-8">
+            
+            <!-- Collapsible Schema Customizer / Data Mapper -->
+            <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden transition-all-300">
+                <button onclick="toggleMappingPanel()" class="w-full px-6 py-4 flex items-center justify-between hover:bg-slate-50/50 transition-colors duration-200">
+                    <div class="flex items-center space-x-3">
+                        <div class="p-1.5 bg-indigo-50 text-indigo-600 rounded-lg">
+                            <i data-lucide="sliders" class="w-4 h-4"></i>
+                        </div>
+                        <div class="text-left">
+                            <h3 class="text-sm font-semibold text-slate-900">Configure Dashboard Mapping</h3>
+                            <p class="text-xs text-slate-500">Customize which spreadsheet columns feed the dashboard metrics and filters</p>
+                        </div>
+                    </div>
+                    <span id="mappingChevron" class="text-slate-400 transition-transform duration-200 transform rotate-0">
+                        <i data-lucide="chevron-down" class="w-5 h-5"></i>
+                    </span>
+                </button>
+                
+                <div id="mappingPanel" class="hidden border-t border-slate-100 bg-slate-50/30 p-6">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                        <!-- Primary Category Selector -->
+                        <div class="space-y-1">
+                            <label class="block text-xs font-semibold text-slate-500 uppercase tracking-wider">Group By (Categories)</label>
+                            <select id="mapCategory" onchange="applyColumnMappings()" class="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all-300"></select>
+                        </div>
+                        <!-- Date Column Selector -->
+                        <div class="space-y-1">
+                            <label class="block text-xs font-semibold text-slate-500 uppercase tracking-wider">Timeline Field</label>
+                            <select id="mapDate" onchange="applyColumnMappings()" class="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all-300"></select>
+                        </div>
+                        <!-- Metric 1 Column Selector -->
+                        <div class="space-y-1">
+                            <label class="block text-xs font-semibold text-slate-500 uppercase tracking-wider">Primary Metric (Value)</label>
+                            <select id="mapMetric1" onchange="applyColumnMappings()" class="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all-300"></select>
+                        </div>
+                        <!-- Metric 2 Column Selector -->
+                        <div class="space-y-1">
+                            <label class="block text-xs font-semibold text-slate-500 uppercase tracking-wider">Secondary Metric (Value)</label>
+                            <select id="mapMetric2" onchange="applyColumnMappings()" class="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all-300"></select>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Interactive Filters Panel -->
+            <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-6 space-y-4">
+                <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                    <div class="flex items-center space-x-2">
+                        <i data-lucide="filter" class="w-5 h-5 text-slate-400"></i>
+                        <h2 class="font-semibold text-slate-900">Interactive Filter Board</h2>
+                    </div>
+                    <button id="clearFiltersBtn" onclick="clearAllFilters()" class="text-xs font-medium text-slate-400 hover:text-primary-600 transition-colors duration-200 hidden items-center gap-1">
+                        <i data-lucide="x" class="w-3.5 h-3.5"></i> Clear Filters
+                    </button>
+                </div>
+                <!-- Interactive Filter Selectors Grid -->
+                <div id="filtersGrid" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+                    <!-- Loaded dynamically via javascript -->
+                </div>
+            </div>
+
+            <!-- KPI Summary Cards Row -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6" id="kpiContainer">
+                <!-- Card 1: Main Metric Sum -->
+                <div class="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm flex items-center justify-between hover:shadow-md transition-all-300 group">
+                    <div class="space-y-1">
+                        <p class="text-xs font-semibold text-slate-400 uppercase tracking-wider" id="kpiLabel1">Total Revenue</p>
+                        <h3 class="text-2xl font-bold text-slate-900 group-hover:text-primary-600 transition-colors duration-200" id="kpiVal1">0</h3>
+                    </div>
+                    <div class="p-3 bg-indigo-50 text-indigo-600 rounded-xl">
+                        <i data-lucide="coins" class="w-6 h-6"></i>
+                    </div>
+                </div>
+
+                <!-- Card 2: Main Metric Avg -->
+                <div class="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm flex items-center justify-between hover:shadow-md transition-all-300 group">
+                    <div class="space-y-1">
+                        <p class="text-xs font-semibold text-slate-400 uppercase tracking-wider" id="kpiLabel2">Average Sale</p>
+                        <h3 class="text-2xl font-bold text-slate-900 group-hover:text-success-600 transition-colors duration-200" id="kpiVal2">0</h3>
+                    </div>
+                    <div class="p-3 bg-emerald-50 text-emerald-600 rounded-xl">
+                        <i data-lucide="trending-up" class="w-6 h-6"></i>
+                    </div>
+                </div>
+
+                <!-- Card 3: Second Metric Max/Sum -->
+                <div class="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm flex items-center justify-between hover:shadow-md transition-all-300 group">
+                    <div class="space-y-1">
+                        <p class="text-xs font-semibold text-slate-400 uppercase tracking-wider" id="kpiLabel3">Max Value</p>
+                        <h3 class="text-2xl font-bold text-slate-900 group-hover:text-amber-600 transition-colors duration-200" id="kpiVal3">0</h3>
+                    </div>
+                    <div class="p-3 bg-amber-50 text-amber-600 rounded-xl">
+                        <i data-lucide="award" class="w-6 h-6"></i>
+                    </div>
+                </div>
+
+                <!-- Card 4: Row Count / Frequency -->
+                <div class="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm flex items-center justify-between hover:shadow-md transition-all-300 group">
+                    <div class="space-y-1">
+                        <p class="text-xs font-semibold text-slate-400 uppercase tracking-wider" id="kpiLabel4">Total Entries</p>
+                        <h3 class="text-2xl font-bold text-slate-900 group-hover:text-purple-600 transition-colors duration-200" id="kpiVal4">0</h3>
+                    </div>
+                    <div class="p-3 bg-purple-50 text-purple-600 rounded-xl">
+                        <i data-lucide="database" class="w-6 h-6"></i>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Interactive Visualizations Grid -->
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <!-- Trend Line/Area/Bar Chart Card -->
+                <div class="lg:col-span-2 bg-white rounded-2xl border border-slate-200/80 shadow-sm p-6 space-y-4">
+                    <div class="flex items-center justify-between">
+                        <div class="space-y-0.5">
+                            <h3 class="font-semibold text-slate-900" id="mainChartTitle">Timeline Trend</h3>
+                            <p class="text-xs text-slate-500">Breakdown of primary metrics over time or categories</p>
+                        </div>
+                        <!-- Dynamic View Switcher -->
+                        <div class="inline-flex rounded-lg bg-slate-100 p-0.5" id="chartTypeToggle">
+                            <button onclick="changeChartType('line')" class="px-2.5 py-1 text-xs font-medium rounded-md bg-white text-slate-800 shadow-sm transition-all-300">Line</button>
+                            <button onclick="changeChartType('bar')" class="px-2.5 py-1 text-xs font-medium rounded-md text-slate-600 hover:text-slate-800 transition-all-300">Bar</button>
+                        </div>
+                    </div>
+                    <!-- Chart container -->
+                    <div class="h-80 relative">
+                        <canvas id="trendChart"></canvas>
+                    </div>
+                </div>
+
+                <!-- Secondary Share / Breakdown Doughnut Chart -->
+                <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-6 space-y-4">
+                    <div class="space-y-0.5">
+                        <h3 class="font-semibold text-slate-900" id="doughnutChartTitle">Category Breakdown</h3>
+                        <p class="text-xs text-slate-500">Distribution share of primary selected metric</p>
+                    </div>
+                    <!-- Chart container -->
+                    <div class="h-80 relative flex items-center justify-center">
+                        <canvas id="categoryChart"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Complete Tabular Data View -->
+            <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden flex flex-col">
+                <div class="p-6 border-b border-slate-100 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+                    <div>
+                        <h3 class="font-semibold text-slate-900">Master Record Data View</h3>
+                        <p class="text-xs text-slate-500">Interactive live list of active data rows with sorting & filtering applied</p>
+                    </div>
+                    <!-- Global Search & Export Buttons -->
+                    <div class="flex flex-col sm:flex-row gap-3">
+                        <div class="relative max-w-xs">
+                            <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                                <i data-lucide="search" class="w-4 h-4 text-slate-400"></i>
+                            </div>
+                            <input type="text" id="tableSearch" onkeyup="handleTableSearch()" class="pl-9 pr-4 py-2 w-full sm:w-64 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all-300" placeholder="Search rows...">
+                        </div>
+                        <button onclick="downloadCSVExport()" class="inline-flex items-center justify-center px-4 py-2 border border-slate-200 rounded-xl text-sm font-medium text-slate-700 bg-white hover:bg-slate-50 hover:border-slate-300 transition-all-300 gap-2">
+                            <i data-lucide="download" class="w-4 h-4 text-slate-500"></i>
+                            <span>Download CSV</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Table Container -->
+                <div class="overflow-x-auto">
+                    <table class="min-w-full divide-y divide-slate-100 text-left text-sm" id="dataTable">
+                        <thead class="bg-slate-50/50">
+                            <tr id="tableHeaders">
+                                <!-- Headers populated dynamically -->
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100 text-slate-700" id="tableBody">
+                            <!-- Rows populated dynamically -->
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- Pagination footer control -->
+                <div class="px-6 py-4 border-t border-slate-100 flex items-center justify-between text-sm text-slate-500">
+                    <div id="tableInfo">Showing 0 to 0 of 0 entries</div>
+                    <div class="flex items-center space-x-2">
+                        <button onclick="changePage(-1)" id="prevPageBtn" class="px-3 py-1.5 border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-40 disabled:hover:bg-white transition-all-300">Previous</button>
+                        <button onclick="changePage(1)" id="nextPageBtn" class="px-3 py-1.5 border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-40 disabled:hover:bg-white transition-all-300">Next</button>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- Custom Error Panel / State -->
+        <div id="errorPanel" class="hidden bg-red-50 border border-red-200/80 rounded-2xl p-6 space-y-4">
+            <div class="flex items-center space-x-3 text-red-600">
+                <i data-lucide="alert-triangle" class="w-6 h-6"></i>
+                <h3 class="text-base font-semibold">Unable to fetch sheet data</h3>
+            </div>
+            <p class="text-sm text-red-700">This can occur if the Google Sheet link has been updated, is currently unreachable, or if CORS constraints are preventing the connection. Please verify that your sheet is published to the web or shared publicly with edit/view rights.</p>
+            <div class="flex gap-3">
+                <button onclick="fetchLiveData()" class="px-4 py-2 bg-red-600 text-white text-sm font-medium rounded-xl hover:bg-red-700 transition-all-300">Try Again</button>
+                <button onclick="toggleSetupPanel()" class="px-4 py-2 bg-slate-800 text-white text-sm font-medium rounded-xl hover:bg-slate-900 transition-all-300">Configure Connection URL</button>
+                <button onclick="loadSampleFallbackData()" class="px-4 py-2 bg-white text-red-700 border border-red-200 text-sm font-medium rounded-xl hover:bg-red-50 transition-all-300">Load Mock Demo Data</button>
+            </div>
+        </div>
+    </main>
+
+    <!-- Page Footer -->
+    <footer class="bg-white border-t border-slate-200 py-6 text-center text-xs text-slate-400 mt-auto">
+        <div class="max-w-7xl mx-auto px-4">
+            Dynamic CSV Dashboard • Connected live to Spreadsheet published output • Auto-updates seamlessly
+        </div>
+    </footer>
+</div>
+
+<script>
+    // Configurable Google Sheet URL
+    const DEFAULT_SHEET_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vTXBukPZdH_REXrfZQ4Jmis_SOCCglpp8bPn6EXlN31e28AgdVN5FNxEOrwJtBtBnmA7p6_bkbLS2s3/pub?output=csv";
+    let activeSheetUrl = localStorage.getItem("user_sheet_url") || DEFAULT_SHEET_URL;
+    
+    let rawData = [];
+    let filteredData = [];
+    let activeFilters = {};
+    let uniqueCategoryValues = {};
+    
+    // Auto schema mappings
+    let columnMappings = {
+        category: '',
+        date: '',
+        metric1: '',
+        metric2: ''
+    };
+    
+    // Pagination state
+    let currentPage = 1;
+    const itemsPerPage = 10;
+    let tableSearchQuery = "";
+    let sortColumn = "";
+    let sortAscending = true;
+
+    // Charts instances references
+    let trendChartInstance = null;
+    let categoryChartInstance = null;
+    let activeChartType = 'line'; // default layout style
+
+    // Initialize layout when window finishes rendering
+    window.onload = function() {
+        document.getElementById("sheetUrlInput").value = activeSheetUrl;
+        setupDragAndDrop();
+        fetchLiveData();
+    };
+
+    /**
+     * Show elegant dynamic alerts / notices
+     */
+    function showNotification(message, isSuccess = true) {
+        const toast = document.getElementById("toast");
+        const toastMessage = document.getElementById("toastMessage");
+        const iconContainer = document.getElementById("toastIconContainer");
+        
+        toastMessage.textContent = message;
+        if (isSuccess) {
+            iconContainer.innerHTML = '<i data-lucide="check-circle" class="w-5 h-5"></i>';
+            iconContainer.className = "text-emerald-400";
+        } else {
+            iconContainer.innerHTML = '<i data-lucide="alert-circle" class="w-5 h-5"></i>';
+            iconContainer.className = "text-red-400";
+        }
+        
+        lucide.createIcons();
+        
+        // Push notification slide down visually
+        toast.classList.remove("translate-y-10", "opacity-0", "pointer-events-none");
+        toast.classList.add("translate-y-0", "opacity-100");
+        
+        setTimeout(() => {
+            toast.classList.remove("translate-y-0", "opacity-100");
+            toast.classList.add("translate-y-10", "opacity-0", "pointer-events-none");
+        }, 4000);
+    }
+
+    /**
+     * Toggle Setup & connection manager panel
+     */
+    function toggleSetupPanel() {
+        const panel = document.getElementById('setupPanel');
+        panel.classList.toggle('hidden');
+    }
+
+    /**
+     * Toggle Mapping details panel
+     */
+    function toggleMappingPanel() {
+        const panel = document.getElementById('mappingPanel');
+        const chevron = document.getElementById('mappingChevron');
+        if (panel.classList.contains('hidden')) {
+            panel.classList.remove('hidden');
+            chevron.classList.add('rotate-180');
+        } else {
+            panel.classList.add('hidden');
+            chevron.classList.remove('rotate-180');
+        }
+    }
+
+    /**
+     * Parse standard share links or dynamic edit links into a direct export link
+     * to completely bypass Google Sheets CDN publish-to-web caching lag!
+     */
+    function transformToRealTimeUrl(inputUrl) {
+        const url = inputUrl.trim();
+        if (!url) return DEFAULT_SHEET_URL;
+
+        // Pattern matching standard Google Spreadsheet URLs
+        const docRegex = /\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/;
+        const match = url.match(docRegex);
+        
+        if (match && match[1]) {
+            const spreadsheetId = match[1];
+            let gid = "";
+            
+            // Attempt to capture sheet identifier (gid) if provided in the URL
+            const gidRegex = /[#&?]gid=([0-9]+)/;
+            const gidMatch = url.match(gidRegex);
+            if (gidMatch && gidMatch[1]) {
+                gid = gidMatch[1];
+            }
+            
+            // Build direct live export CSV link (bypasses publish-to-web lag)
+            let directExportUrl = `https://docs.google.com/spreadsheets/d/${spreadsheetId}/export?format=csv`;
+            if (gid) {
+                directExportUrl += `&gid=${gid}`;
+            }
+            return directExportUrl;
+        }
+
+        // Return untouched if it's already a clean CSV link or other API endpoint
+        return url;
+    }
+
+    /**
+     * Save URL to localStorage and reload dashboard
+     */
+    function saveAndApplySheetUrl() {
+        const originalUrl = document.getElementById("sheetUrlInput").value;
+        const convertedUrl = transformToRealTimeUrl(originalUrl);
+        
+        activeSheetUrl = convertedUrl;
+        localStorage.setItem("user_sheet_url", convertedUrl);
+        
+        showNotification("Connection URL updated. Syncing active source...", true);
+        fetchLiveData();
+    }
+
+    /**
+     * Drag & Drop Setup
+     */
+    function setupDragAndDrop() {
+        const dropZone = document.getElementById('dropZone');
+        
+        dropZone.addEventListener('click', () => document.getElementById('fileInput').click());
+
+        ['dragenter', 'dragover'].forEach(eventName => {
+            dropZone.addEventListener(eventName, (e) => {
+                e.preventDefault();
+                dropZone.classList.add('border-primary-500', 'bg-primary-50/20');
+            }, false);
+        });
+
+        ['dragleave', 'drop'].forEach(eventName => {
+            dropZone.addEventListener(eventName, (e) => {
+                e.preventDefault();
+                dropZone.classList.remove('border-primary-500', 'bg-primary-50/20');
+            }, false);
+        });
+
+        dropZone.addEventListener('drop', (e) => {
+            const dt = e.dataTransfer;
+            const files = dt.files;
+            if (files.length) {
+                handleUploadedFile(files[0]);
+            }
+        });
+    }
+
+    function handleFileSelect(e) {
+        const file = e.target.files[0];
+        if (file) {
+            handleUploadedFile(file);
+        }
+    }
+
+    function handleUploadedFile(file) {
+        if (!file.name.endsWith('.csv')) {
+            showNotification("Please upload a valid CSV file format.", false);
+            return;
+        }
+
+        const reader = new FileReader();
+        reader.onload = function(evt) {
+            const csvText = evt.target.result;
+            document.getElementById('syncStatus').textContent = "Uploaded File: " + file.name;
+            parseAndProcessData(csvText);
+            showNotification("CSV File loaded and mapped successfully!", true);
+        };
+        reader.readAsText(file);
+    }
+
+    /**
+     * Pull absolute latest spreadsheet published output bypassing local & CDN edge caching layers
+     */
+    function fetchLiveData() {
+        // Trigger animations
+        const refreshIcon = document.getElementById('refreshIcon');
+        const syncStatus = document.getElementById('syncStatus');
+        
+        if (refreshIcon) refreshIcon.classList.add('animate-spin');
+        syncStatus.textContent = "Syncing with Spreadsheet...";
+        
+        // Append unique dynamic identifier query param to guarantee bypassing client cache
+        const separator = activeSheetUrl.includes('?') ? '&' : '?';
+        const targetUrl = `${activeSheetUrl}${separator}_cacheBuster=${Date.now()}`;
+        
+        fetch(targetUrl)
+            .then(response => {
+                if (!response.ok) {
+                    throw new Error('Network failure or file unreachable.');
+                }
+                return response.text();
+            })
+            .then(csvText => {
+                parseAndProcessData(csvText);
+                
+                const now = new Date();
+                syncStatus.textContent = `Live Sync: ${now.toLocaleTimeString()}`;
+                
+                // Stop spin animation gracefully
+                if (refreshIcon) {
+                    setTimeout(() => {
+                        refreshIcon.classList.remove('animate-spin');
+                    }, 800);
+                }
+                showNotification("Dashboard dynamic sync complete!", true);
+            })
+            .catch(error => {
+                console.error("Error reading live sheet CSV feed: ", error);
+                if (refreshIcon) refreshIcon.classList.remove('animate-spin');
+                syncStatus.textContent = "Sync Failed";
+                showNotification("Could not sync live data. Check source or share permissions.", false);
+                
+                // Show Error fallbacks
+                document.getElementById('loadingOverlay').classList.add('hidden');
+                document.getElementById('dashboardContent').classList.add('hidden');
+                document.getElementById('errorPanel').classList.remove('hidden');
+            });
+    }
+
+    /**
+     * Parse raw sheet text using PapaParse utility and map schemas dynamically
+     */
+    function parseAndProcessData(csvText) {
+        Papa.parse(csvText, {
+            header: true,
+            skipEmptyLines: true,
+            dynamicTyping: true,
+            complete: function(results) {
+                if (results.data && results.data.length > 0) {
+                    rawData = results.data;
+                    
+                    // Populate initial visual views
+                    document.getElementById('errorPanel').classList.add('hidden');
+                    document.getElementById('loadingOverlay').classList.add('hidden');
+                    document.getElementById('dashboardContent').classList.remove('hidden');
+                    
+                    analyzeColumnSchema(rawData);
+                    populateMappingControls();
+                    buildDashboardFilters();
+                    applyFilteredData();
+                } else {
+                    throw new Error("Parsed data output contains zero active table records.");
+                }
+            }
+        });
+    }
+
+    /**
+     * Fallback mechanism with clean mockup data if actual sheet link fails
+     */
+    function loadSampleFallbackData() {
+        const mockCSV = `Date,Segment,Region,Product,Sales,Quantity,Profit,Priority
+2026-01-10,Enterprise,East,SaaS Platform,12500,5,3750,High
+2026-01-12,SMB,West,API Suite,4200,2,1100,Medium
+2026-01-15,Consumer,South,Cloud Storage,950,19,400,Low
+2026-01-19,Enterprise,North,SaaS Platform,18200,8,6100,High
+2026-02-05,SMB,East,Database Hub,6800,4,2200,Medium
+2026-02-14,Consumer,East,Cloud Storage,1150,23,510,Low
+2026-02-28,Enterprise,West,Database Hub,15400,6,4900,High
+2026-03-03,SMB,North,API Suite,5100,3,1450,Medium
+2026-03-10,Consumer,West,Cloud Storage,800,16,320,Low
+2026-03-18,Enterprise,South,SaaS Platform,21000,10,7200,High`;
+
+        parseAndProcessData(mockCSV);
+        document.getElementById('syncStatus').textContent = "Demo Sample Sandbox Mode";
+        showNotification("Mock Sandbox data loaded successfully.", true);
+    }
+
+    /**
+     * Automatically scan headers & records to dynamically guess data-types (Date, Categorical, Numeric)
+     */
+    function analyzeColumnSchema(data) {
+        const headers = Object.keys(data[0]);
+        let possibleDates = [];
+        let possibleNumbers = [];
+        let possibleCategories = [];
+
+        // Check each column's contents across up to first 50 entries
+        headers.forEach(header => {
+            let isNumeric = true;
+            let isDate = false;
+            let uniqueVals = new Set();
+            
+            const sampleSize = Math.min(data.length, 50);
+            for (let i = 0; i < sampleSize; i++) {
+                const val = data[i][header];
+                if (val !== undefined && val !== null && val !== "") {
+                    // Number check
+                    if (isNaN(Number(val.toString().replace(/[\$,%]/g, '')))) {
+                        isNumeric = false;
+                    }
+                    // Simple Date validation string check
+                    const dateStr = String(val);
+                    if (dateStr.includes('-') || dateStr.includes('/') || header.toLowerCase().includes('date') || header.toLowerCase().includes('time')) {
+                        const parsedDate = Date.parse(dateStr);
+                        if (!isNaN(parsedDate) && dateStr.length > 4) {
+                            isDate = true;
+                        }
+                    }
+                    uniqueVals.add(val);
+                }
+            }
+
+            if (isDate) {
+                possibleDates.push(header);
+            } else if (isNumeric) {
+                possibleNumbers.push(header);
+            } else if (uniqueVals.size < 30 && uniqueVals.size > 1) {
+                possibleCategories.push(header);
+            }
+        });
+
+        // Set Default Mappings based on automated scanning heuristics
+        columnMappings.date = possibleDates[0] || '';
+        columnMappings.metric1 = possibleNumbers[0] || headers[0];
+        columnMappings.metric2 = possibleNumbers[1] || possibleNumbers[0] || headers[0];
+        columnMappings.category = possibleCategories[0] || headers[Math.min(1, headers.length - 1)];
+    }
+
+    /**
+     * Populate column mapping selectors dropdown options
+     */
+    function populateMappingControls() {
+        const headers = Object.keys(rawData[0]);
+        
+        const selectors = {
+            category: document.getElementById('mapCategory'),
+            date: document.getElementById('mapDate'),
+            metric1: document.getElementById('mapMetric1'),
+            metric2: document.getElementById('mapMetric2')
+        };
+
+        // Clear existing options
+        Object.keys(selectors).forEach(key => {
+            selectors[key].innerHTML = '';
+            // Add 'None' option to the Date mapping
+            if (key === 'date') {
+                const opt = document.createElement('option');
+                opt.value = '';
+                opt.textContent = 'None (Aggregate purely by Category)';
+                selectors[key].appendChild(opt);
+            }
+        });
+
+        // Add headers options dynamically
+        headers.forEach(header => {
+            Object.keys(selectors).forEach(key => {
+                const opt = document.createElement('option');
+                opt.value = header;
+                opt.textContent = header;
+                selectors[key].appendChild(opt);
+            });
+        });
+
+        // Select guessed mapping indexes
+        selectors.category.value = columnMappings.category;
+        selectors.date.value = columnMappings.date;
+        selectors.metric1.value = columnMappings.metric1;
+        selectors.metric2.value = columnMappings.metric2;
+    }
+
+    /**
+     * Retrieve customized layouts mapping selection
+     */
+    function applyColumnMappings() {
+        columnMappings.category = document.getElementById('mapCategory').value;
+        columnMappings.date = document.getElementById('mapDate').value;
+        columnMappings.metric1 = document.getElementById('mapMetric1').value;
+        columnMappings.metric2 = document.getElementById('mapMetric2').value;
+
+        // Re-construct filter structures
+        buildDashboardFilters();
+        // Recalculate metrics views and redraw UI visual charts
+        applyFilteredData();
+        showNotification("Dashboard layouts custom mapped!", true);
+    }
+
+    /**
+     * Compile categorical selectors based on properties with medium/low uniqueness
+     */
+    function buildDashboardFilters() {
+        const filtersGrid = document.getElementById('filtersGrid');
+        filtersGrid.innerHTML = '';
+        activeFilters = {};
+        uniqueCategoryValues = {};
+
+        // Find columns eligible to act as visual Filters (text columns with low cardinality)
+        const headers = Object.keys(rawData[0]);
+        const filtersList = [];
+
+        headers.forEach(header => {
+            // Collect unique values
+            const valSet = new Set();
+            rawData.forEach(row => {
+                const v = row[header];
+                if (v !== undefined && v !== null && v !== "") {
+                    valSet.add(v);
+                }
+            });
+
+            // If low cardinality (between 2 and 25 categories) or is explicitly the category grouping column
+            if ((valSet.size > 1 && valSet.size <= 25) || header === columnMappings.category) {
+                filtersList.push({
+                    header: header,
+                    values: Array.from(valSet).sort()
+                });
+                uniqueCategoryValues[header] = Array.from(valSet).sort();
+            }
+        });
+
+        // If no categories filters detected, show clean placeholder status
+        if (filtersList.length === 0) {
+            filtersGrid.innerHTML = '<p class="text-xs text-slate-400 col-span-full">No filterable categories detected in the active sheet.</p>';
+            return;
+        }
+
+        // Render dynamic dropdown filters
+        filtersList.forEach(filter => {
+            const filterContainer = document.createElement('div');
+            filterContainer.className = "space-y-1";
+
+            const label = document.createElement('label');
+            label.className = "block text-xs font-semibold text-slate-500 uppercase tracking-wider";
+            label.textContent = filter.header;
+
+            const select = document.createElement('select');
+            select.className = "w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all-300";
+            select.innerHTML = `<option value="">All ${filter.header}s</option>`;
+            
+            filter.values.forEach(val => {
+                const opt = document.createElement('option');
+                opt.value = val;
+                opt.textContent = val;
+                select.appendChild(opt);
+            });
+
+            select.onchange = function() {
+                if (select.value === "") {
+                    delete activeFilters[filter.header];
+                } else {
+                    activeFilters[filter.header] = select.value;
+                }
+                
+                // Show/hide Clear Filters helper button
+                const clearBtn = document.getElementById('clearFiltersBtn');
+                if (Object.keys(activeFilters).length > 0) {
+                    clearBtn.classList.remove('hidden');
+                    clearBtn.classList.add('flex');
+                } else {
+                    clearBtn.classList.remove('flex');
+                    clearBtn.classList.add('hidden');
+                }
+                
+                applyFilteredData();
+            };
+
+            filterContainer.appendChild(label);
+            filterContainer.appendChild(select);
+            filtersGrid.appendChild(filterContainer);
+        });
+
+        // Trigger Lucide updates
+        lucide.createIcons();
+    }
+
+    /**
+     * Clear all selected filters on the current active UI
+     */
+    function clearAllFilters() {
+        activeFilters = {};
+        const selects = document.querySelectorAll('#filtersGrid select');
+        selects.forEach(sel => sel.value = "");
+        document.getElementById('clearFiltersBtn').classList.add('hidden');
+        applyFilteredData();
+        showNotification("All board filters reset", true);
+    }
+
+    /**
+     * Run search algorithms across current records to map state values
+     */
+    function applyFilteredData() {
+        // Step 1: Filter raw sheet items
+        filteredData = rawData.filter(row => {
+            for (let filterCol in activeFilters) {
+                if (String(row[filterCol]) !== String(activeFilters[filterCol])) {
+                    return false;
+                }
+            }
+            return true;
+        });
+
+        // Update main top stats counters
+        calculateTopMetrics();
+
+        // Regenerate main visualizations
+        renderMainTimelineTrendChart();
+        renderBreakdownDoughnutChart();
+
+        // Update data table row pagination
+        currentPage = 1;
+        renderActiveDataTable();
+    }
+
+    /**
+     * Helper to gracefully convert monetary format string strings into functional numbers
+     */
+    function cleanNumericValue(val) {
+        if (val === undefined || val === null) return 0;
+        if (typeof val === 'number') return val;
+        // Strip off custom financial characters
+        const parsed = parseFloat(String(val).replace(/[\$,\s%]/g, ''));
+        return isNaN(parsed) ? 0 : parsed;
+    }
+
+    /**
+     * Calculate Sums, Averages, Maximum values across rows
+     */
+    function calculateTopMetrics() {
+        const m1 = columnMappings.metric1;
+        const m2 = columnMappings.metric2;
+
+        let totalM1 = 0;
+        let totalM2 = 0;
+        let maxM1 = -Infinity;
+        let rowCount = filteredData.length;
+
+        filteredData.forEach(row => {
+            const val1 = cleanNumericValue(row[m1]);
+            const val2 = cleanNumericValue(row[m2]);
+
+            totalM1 += val1;
+            totalM2 += val2;
+            if (val1 > maxM1) maxM1 = val1;
+        });
+
+        if (maxM1 === -Infinity) maxM1 = 0;
+        const avgM1 = rowCount > 0 ? (totalM1 / rowCount) : 0;
+
+        // Custom formatting helper
+        const formatter = new Intl.NumberFormat('en-US', {
+            notation: 'compact',
+            compactDisplay: 'short',
+            maximumFractionDigits: 1
+        });
+
+        // Set card contents dynamically
+        document.getElementById('kpiLabel1').textContent = `Total ${m1}`;
+        document.getElementById('kpiVal1').textContent = formatter.format(totalM1);
+
+        document.getElementById('kpiLabel2').textContent = `Average ${m1}`;
+        document.getElementById('kpiVal2').textContent = formatter.format(avgM1);
+
+        document.getElementById('kpiLabel3').textContent = `Max ${m1}`;
+        document.getElementById('kpiVal3').textContent = formatter.format(maxM1);
+
+        document.getElementById('kpiLabel4').textContent = `Active Rows`;
+        document.getElementById('kpiVal4').textContent = rowCount;
+    }
+
+    /**
+     * Change main chart type (Bar/Line representation style)
+     */
+    function changeChartType(type) {
+        activeChartType = type;
+        const lineBtn = document.querySelector('#chartTypeToggle button:nth-child(1)');
+        const barBtn = document.querySelector('#chartTypeToggle button:nth-child(2)');
+
+        if (type === 'line') {
+            lineBtn.className = "px-2.5 py-1 text-xs font-medium rounded-md bg-white text-slate-800 shadow-sm transition-all-300";
+            barBtn.className = "px-2.5 py-1 text-xs font-medium text-slate-600 hover:text-slate-800 transition-all-300";
+        } else {
+            barBtn.className = "px-2.5 py-1 text-xs font-medium rounded-md bg-white text-slate-800 shadow-sm transition-all-300";
+            lineBtn.className = "px-2.5 py-1 text-xs font-medium text-slate-600 hover:text-slate-800 transition-all-300";
+        }
+
+        renderMainTimelineTrendChart();
+    }
+
+    /**
+     * Render linear metrics line/area chart representation over time axis
+     */
+    function renderMainTimelineTrendChart() {
+        const ctx = document.getElementById('trendChart').getContext('2d');
+        const dateCol = columnMappings.date;
+        const categoryCol = columnMappings.category;
+        const metricCol = columnMappings.metric1;
+
+        if (trendChartInstance) {
+            trendChartInstance.destroy();
+        }
+
+        document.getElementById('mainChartTitle').textContent = dateCol ? `${metricCol} over Timeline` : `${metricCol} by ${categoryCol}`;
+
+        let chartLabels = [];
+        let chartValues = [];
+
+        if (dateCol) {
+            // Group by formatted dates sorted sequentially
+            const datesMap = {};
+            filteredData.forEach(row => {
+                const rawDate = row[dateCol];
+                if (rawDate) {
+                    const cleanDate = String(rawDate).trim();
+                    datesMap[cleanDate] = (datesMap[cleanDate] || 0) + cleanNumericValue(row[metricCol]);
+                }
+            });
+
+            // Sort dates chronologically
+            chartLabels = Object.keys(datesMap).sort((a, b) => {
+                return new Date(a) - new Date(b);
+            });
+            chartValues = chartLabels.map(lbl => datesMap[lbl]);
+        } else {
+            // Group by categorical mapping if no Date column exists
+            const catMap = {};
+            filteredData.forEach(row => {
+                const cat = row[categoryCol] || "Unassigned";
+                catMap[cat] = (catMap[cat] || 0) + cleanNumericValue(row[metricCol]);
+            });
+
+            chartLabels = Object.keys(catMap);
+            chartValues = chartLabels.map(lbl => catMap[lbl]);
+        }
+
+        // Palette configuration
+        const gradient = ctx.createLinearGradient(0, 0, 0, 300);
+        gradient.addColorStop(0, 'rgba(139, 92, 246, 0.4)');
+        gradient.addColorStop(1, 'rgba(139, 92, 246, 0.01)');
+
+        const datasets = [{
+            label: metricCol,
+            data: chartValues,
+            borderColor: '#8b5cf6',
+            backgroundColor: activeChartType === 'line' ? gradient : '#c084fc',
+            borderWidth: 2.5,
+            fill: activeChartType === 'line',
+            tension: 0.35,
+            pointBackgroundColor: '#8b5cf6',
+            pointBorderColor: '#ffffff',
+            pointBorderWidth: 1.5,
+            pointRadius: 4,
+            pointHoverRadius: 6,
+            borderRadius: activeChartType === 'bar' ? 8 : 0
+        }];
+
+        trendChartInstance = new Chart(ctx, {
+            type: activeChartType,
+            data: {
+                labels: chartLabels,
+                datasets: datasets
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        display: false
+                    },
+                    tooltip: {
+                        backgroundColor: '#0f172a',
+                        padding: 12,
+                        titleFont: { size: 13, weight: 'bold' },
+                        bodyFont: { size: 12 },
+                        cornerRadius: 8,
+                        boxPadding: 4
+                    }
+                },
+                scales: {
+                    x: {
+                        grid: {
+                            display: false
+                        },
+                        ticks: {
+                            color: '#64748b',
+                            font: { size: 11 }
+                        }
+                    },
+                    y: {
+                        grid: {
+                            color: '#f1f5f9'
+                        },
+                        ticks: {
+                            color: '#64748b',
+                            font: { size: 11 }
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    /**
+     * Render clean share distribution Doughnut Chart representing category metrics
+     */
+    function renderBreakdownDoughnutChart() {
+        const ctx = document.getElementById('categoryChart').getContext('2d');
+        const categoryCol = columnMappings.category;
+        const metricCol = columnMappings.metric1;
+
+        if (categoryChartInstance) {
+            categoryChartInstance.destroy();
+        }
+
+        document.getElementById('doughnutChartTitle').textContent = `${metricCol} by ${categoryCol}`;
+
+        const groupMap = {};
+        filteredData.forEach(row => {
+            const cat = row[categoryCol] || "Unassigned";
+            groupMap[cat] = (groupMap[cat] || 0) + cleanNumericValue(row[metricCol]);
+        });
+
+        // Retrieve top 6 elements, pack minor metrics together as "Other"
+        const sortedCategories = Object.keys(groupMap).sort((a, b) => groupMap[b] - groupMap[a]);
+        
+        let displayLabels = [];
+        let displayValues = [];
+        
+        if (sortedCategories.length > 6) {
+            displayLabels = sortedCategories.slice(0, 5);
+            displayValues = displayLabels.map(l => groupMap[l]);
+            
+            let otherSum = 0;
+            for (let i = 5; i < sortedCategories.length; i++) {
+                otherSum += groupMap[sortedCategories[i]];
+            }
+            displayLabels.push("Other");
+            displayValues.push(otherSum);
+        } else {
+            displayLabels = sortedCategories;
+            displayValues = sortedCategories.map(l => groupMap[l]);
+        }
+
+        // Elegant light colors palette
+        const palette = [
+            '#8b5cf6', // Violet
+            '#34d399', // Green
+            '#f59e0b', // Amber
+            '#38bdf8', // Sky Blue
+            '#ec4899', // Pink
+            '#94a3b8'  // Gray
+        ];
+
+        categoryChartInstance = new Chart(ctx, {
+            type: 'doughnut',
+            data: {
+                labels: displayLabels,
+                datasets: [{
+                    data: displayValues,
+                    backgroundColor: palette.slice(0, displayLabels.length),
+                    borderWidth: 2,
+                    borderColor: '#ffffff',
+                    hoverOffset: 8
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        position: 'bottom',
+                        labels: {
+                            boxWidth: 10,
+                            padding: 15,
+                            color: '#475569',
+                            font: { size: 11, weight: '500' }
+                        }
+                    },
+                    tooltip: {
+                        backgroundColor: '#0f172a',
+                        padding: 12,
+                        cornerRadius: 8
+                    }
+                },
+                cutout: '65%'
+            }
+        });
+    }
+
+    /**
+     * Search rows for any string patterns in table items
+     */
+    function handleTableSearch() {
+        const query = document.getElementById('tableSearch').value;
+        tableSearchQuery = query.toLowerCase().trim();
+        currentPage = 1;
+        renderActiveDataTable();
+    }
+
+    /**
+     * Re-sort records based on selected header click
+     */
+    function handleSort(column) {
+        if (sortColumn === column) {
+            sortAscending = !sortAscending;
+        } else {
+            sortColumn = column;
+            sortAscending = true;
+        }
+        renderActiveDataTable();
+    }
+
+    /**
+     * Paginate back/forward
+     */
+    function changePage(delta) {
+        currentPage += delta;
+        renderActiveDataTable();
+    }
+
+    /**
+     * Refresh data views and display items matching pagination limits
+     */
+    function renderActiveDataTable() {
+        const tableBody = document.getElementById('tableBody');
+        const tableHeaders = document.getElementById('tableHeaders');
+        
+        tableBody.innerHTML = '';
+        tableHeaders.innerHTML = '';
+
+        if (filteredData.length === 0) {
+            tableBody.innerHTML = `<tr><td colspan="10" class="px-6 py-12 text-center text-sm text-slate-400">No active records match the current filters.</td></tr>`;
+            document.getElementById('tableInfo').textContent = "Showing 0 entries";
+            document.getElementById('prevPageBtn').disabled = true;
+            document.getElementById('nextPageBtn').disabled = true;
+            return;
+        }
+
+        const headers = Object.keys(filteredData[0]);
+
+        // Render Table headers with interactive Sorting indicators
+        headers.forEach(header => {
+            const th = document.createElement('th');
+            th.className = "px-6 py-3 text-xs font-semibold text-slate-500 uppercase tracking-wider cursor-pointer hover:bg-slate-100 transition-colors duration-200 select-none";
+            th.onclick = () => handleSort(header);
+            
+            let sortIndicator = '';
+            if (sortColumn === header) {
+                sortIndicator = sortAscending ? ' ▲' : ' ▼';
+                th.className += " text-primary-600 bg-slate-50";
+            }
+            
+            th.textContent = header + sortIndicator;
+            tableHeaders.appendChild(th);
+        });
+
+        // Deep copy of data array to prevent structural mutations
+        let tableData = [...filteredData];
+
+        // Apply Global Search queries matching key string values
+        if (tableSearchQuery !== "") {
+            tableData = tableData.filter(row => {
+                return headers.some(header => {
+                    const val = row[header];
+                    return val !== undefined && val !== null && String(val).toLowerCase().includes(tableSearchQuery);
+                });
+            });
+        }
+
+        // Apply column sorting sequences
+        if (sortColumn !== "") {
+            tableData.sort((a, b) => {
+                let valA = a[sortColumn];
+                let valB = b[sortColumn];
+
+                // Coerce numbers for correct numeric sequence
+                if (!isNaN(Number(valA)) && !isNaN(Number(valB))) {
+                    return sortAscending ? valA - valB : valB - valA;
+                }
+                
+                valA = valA ? String(valA).toLowerCase() : "";
+                valB = valB ? String(valB).toLowerCase() : "";
+                
+                if (valA < valB) return sortAscending ? -1 : 1;
+                if (valA > valB) return sortAscending ? 1 : -1;
+                return 0;
+            });
+        }
+
+        // Slice list arrays according to items count constraints
+        const totalItems = tableData.length;
+        const totalPages = Math.ceil(totalItems / itemsPerPage) || 1;
+        
+        if (currentPage > totalPages) currentPage = totalPages;
+        if (currentPage < 1) currentPage = 1;
+
+        const startIndex = (currentPage - 1) * itemsPerPage;
+        const endIndex = Math.min(startIndex + itemsPerPage, totalItems);
+        const paginatedSlice = tableData.slice(startIndex, endIndex);
+
+        // Populate cell row items dynamically
+        paginatedSlice.forEach(row => {
+            const tr = document.createElement('tr');
+            tr.className = "hover:bg-slate-50/50 transition-colors duration-150";
+
+            headers.forEach(header => {
+                const td = document.createElement('td');
+                td.className = "px-6 py-4 whitespace-nowrap text-sm text-slate-700 font-medium";
+                
+                const val = row[header];
+                // Check if value matches mapped metric styles for beautiful display
+                if (header === columnMappings.metric1 || header === columnMappings.metric2) {
+                    td.className += " text-right font-mono font-semibold";
+                    if (typeof val === 'number') {
+                        td.textContent = val.toLocaleString();
+                    } else {
+                        td.textContent = val !== undefined && val !== null ? val : '-';
+                    }
+                } else {
+                    td.textContent = val !== undefined && val !== null ? val : '-';
+                }
+                tr.appendChild(td);
+            });
+            tableBody.appendChild(tr);
+        });
+
+        // Set Pagination detail numbers
+        document.getElementById('tableInfo').textContent = `Showing ${totalItems === 0 ? 0 : startIndex + 1} to ${endIndex} of ${totalItems} entries`;
+        document.getElementById('prevPageBtn').disabled = currentPage === 1;
+        document.getElementById('nextPageBtn').disabled = currentPage === totalPages;
+    }
+
+    /**
+     * Download filter applied active records directly
+     */
+    function downloadCSVExport() {
+        if (filteredData.length === 0) {
+            showNotification("No data to export", false);
+            return;
+        }
+
+        // Convert structured rows array back to raw CSV output
+        const headers = Object.keys(filteredData[0]);
+        let csvContent = headers.join(",") + "\n";
+
+        filteredData.forEach(row => {
+            let rowStrings = headers.map(header => {
+                let cell = row[header] !== undefined && row[header] !== null ? String(row[header]) : "";
+                // Handle escaped parameters if cells contain strings with commas
+                if (cell.includes(",") || cell.includes("\"")) {
+                    cell = `"${cell.replace(/"/g, '""')}"`;
+                }
+                return cell;
+            });
+            csvContent += rowStrings.join(",") + "\n";
+        });
+
+        // Trigger dynamic download
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        const link = document.createElement("a");
+        const url = URL.createObjectURL(blob);
+        
+        link.setAttribute("href", url);
+        link.setAttribute("download", `Enterprise_Report_${new Date().toISOString().slice(0,10)}.csv`);
+        link.style.visibility = 'hidden';
+        
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        
+        showNotification("CSV downloaded successfully!", true);
+    }
+</script>
+</body>
+</html>
